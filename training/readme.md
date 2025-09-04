@@ -1,4 +1,4 @@
-🏋️ Training Instructions
+## 🏋️ Training Instructions
 
 The **motif caller** is trained on pickle files, with the input (`x`) and output (`y`) column names defined in `training_loop.py` (inside the `main` function).
 
