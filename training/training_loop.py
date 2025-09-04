@@ -15,8 +15,6 @@ from torch.nn import CTCLoss
 import torch.optim as optim
 from sklearn.model_selection import train_test_split
 from utils import get_actual_transcript, get_savepaths, load_model
-from transcript_sorting import sort_transcript, sort_transcript_reduced_spacers
-from evaluation import evaluate_cycle_prediction
 import numpy as np
 from typing import List, Dict
 import random
@@ -24,6 +22,12 @@ from model_config import ModelConfig
 from training_monitoring import wandb_login, start_wandb_run
 import wandb
 from torch.nn.utils.rnn import pad_sequence
+import os
+
+""" For HW cycle leve prediction and evaluation
+from transcript_sorting import sort_transcript, sort_transcript_reduced_spacers
+from evaluation import evaluate_cycle_prediction
+"""
 
 
 def run_epoch(
@@ -110,23 +114,26 @@ def run_epoch(
         greedy_result = decoder(model_output)
         greedy_transcript = " ".join(greedy_result)
         actual_transcript = get_actual_transcript(y[ind])
+        
+        """Cycle level metrics - for HW data
         sorted_greedy = sort_transcript(greedy_transcript)
         sorted_actual = sort_transcript(actual_transcript)
         motifs_found, motif_errs = evaluate_cycle_prediction(
             sorted_greedy, sorted_actual)
-        edit_distance_ratios.append(ratio(greedy_transcript, actual_transcript))
         motifs_found_arr.append(motifs_found)
         motif_errs_arr.append(motif_errs)
-
-        #print(f"\n{ratio_labels} aah {len(y[ind])}")
+        """
+        
+        edit_distance_ratios.append(ratio(greedy_transcript, actual_transcript))
         
         if ind % 100 == 0 and not ind == 0:
             print(f"\nGreedy Transcript \n{greedy_transcript}")
             print(f"Actual Transcript \n{actual_transcript}")
+
+            """Cycle level metrics for HW data
             print(f"Cycle Greedy \n{sorted_greedy}")
             print(f"Cycle Actual \n{sorted_actual}")
-            print(input_sequence[0][0][:15])
-
+            """
         
     return {
         "model": model,
@@ -224,14 +231,18 @@ def run_epoch_batched(
                 greedy_transcript = " ".join(greedy_result)
                 actual_transcript = get_actual_transcript(
                     y[ind + indices[k]])
+                
+                """ Cycle level metrics for HW data 
                 sorted_greedy = sort_transcript(greedy_transcript)
                 sorted_actual = sort_transcript(actual_transcript)
                 motifs_found, motif_errs = evaluate_cycle_prediction(
                     sorted_greedy, sorted_actual)
-                edit_distance_ratios.append(ratio(
-                    greedy_transcript, actual_transcript))
                 motifs_found_arr.append(motifs_found)
                 motif_errs_arr.append(motif_errs)
+                """
+
+                edit_distance_ratios.append(ratio(
+                    greedy_transcript, actual_transcript))
         
 
         #print(f"\n{ratio_labels} aah {len(y[ind])}")
@@ -239,8 +250,11 @@ def run_epoch_batched(
         if int(ind / batch_size) % 50 == 0 and not ind == 0:
             print(f"\nGreedy Transcript \n{greedy_transcript}")
             print(f"Actual Transcript \n{actual_transcript}")
+
+            """ Cycle level metrics for HW data
             print(f"Cycle Greedy \n{sorted_greedy}")
             print(f"Cycle Actual \n{sorted_actual}")
+            """
 
         
     return {
@@ -258,8 +272,11 @@ def main(
         running_on_hpc: bool = False, windows: bool = True,
         dataset_path: str = None, hidden_size: int = 1024, n_layers: int = 3,
         dataset: str = "", normalize_flag: bool = False, lr:int = 0.001, batch_size:int = 1,
-        saved_model: bool = False, saved_model_path: str = None):
+        saved_model: bool = False, saved_model_path: str = None, save_path: str = "",
+        save_epochs: int = 10):
 
+    """
+    Uncomment for personal use
     if dataset_path:
         _, model_save_path, file_write_path = get_savepaths(
             running_on_hpc=running_on_hpc)
@@ -267,9 +284,12 @@ def main(
     else:
         dataset_path, model_save_path, file_write_path = get_savepaths(
             running_on_hpc=running_on_hpc)
+    """
+    model_save_path = os.path.join(save_path, "model.pth")
+    file_write_path = os.path.join(save_path, "log.txt")
     
     X, y = load_training_data(
-        dataset_path=dataset_path, column_x='squiggle', column_y='edit_spacer_seq',
+        dataset_path=dataset_path, column_x='squiggle', column_y='Spacer_Sequence',
         sampling_rate=sampling_rate, orientation=False)
 
     if windows:
@@ -282,10 +302,6 @@ def main(
     X_train, X_val, y_train, y_val = train_test_split(
         X_train, y_train, test_size=0.1, random_state=1) 
     torch.autograd.set_detect_anomaly(True)
-
-    output_size = n_classes
-    dropout_rate = 0.2
-    model_save_epochs = 1
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     torch.set_default_device(device)
@@ -316,14 +332,16 @@ def main(
     
     ctc = nn.CTCLoss(blank=0, reduction='mean', zero_infinity=True)
 
+    # Training monitoring on wandb
+    """
     if running_on_hpc:
         project_name = "motifcaller_hpc_runs"
     else:
         project_name = "motifcaller_local_runs"
 
-    # Training monitoring on wandb
     wandb_login(running_on_hpc=running_on_hpc)
     start_wandb_run(model_config=model_config, project_name=project_name)
+    """
 
     for epoch in range(epochs):
         
@@ -347,9 +365,12 @@ def main(
         training_motif_errs = train_dict['motif_errs']
         
         print(f"\nTrain Epoch {epoch}\n Mean Loss {np.mean(training_losses)}"
-              f"\n Mean ratio {np.mean(training_ratios)}"
-              f"\n Mean motifs identified {np.mean(training_motifs_found)}"
-              f"\n Mean motif errs {np.mean(training_motif_errs)}")
+              f"\n Mean ratio {np.mean(training_ratios)}")
+        
+        """ Cycle level metrics for HW data
+        f"\n Mean motifs identified {np.mean(training_motifs_found)}"
+        f"\n Mean motif errs {np.mean(training_motif_errs)}")
+        """
             
         if batch_size == 1:
             validate_dict = run_epoch(
@@ -381,7 +402,8 @@ def main(
             "validation/motif_errs": np.mean(validation_motif_errs),
         }
 
-        wandb.log(metrics)
+        # Training monitoring wandb
+        #wandb.log(metrics)
 
         # Schedule learning rate change
         #scheduler.step(np.mean(validation_losses))
@@ -392,8 +414,6 @@ def main(
               f"\n Mean ratio {np.mean(validation_ratios)}"
               f"\n Mean motifs identified {np.mean(validation_motifs_found)}"
               f"\n Mean motif errs {np.mean(validation_motif_errs)}")
-        #print(random.sample(validation_greedy_transcripts, 1))
-
 
         with open(file_write_path, 'a') as f:
             f.write(f"\nEpoch {epoch}\n Training loss {np.mean(training_losses)}\n"
@@ -403,7 +423,7 @@ def main(
             f.write(f"Motif metrics (found/err): \n{np.mean(training_motifs_found)}{np.mean(training_motif_errs)}\n"
                     f"\n{np.mean(validation_motifs_found)}{np.mean(validation_motif_errs)}\n")
         
-        if epoch % model_save_epochs == 0 and epoch > 0:
+        if epoch % save_epochs == 0 and epoch > 0:
             if model_save_path:
                 torch.save({
                 'epoch': epoch,
